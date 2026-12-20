@@ -21,6 +21,5 @@ final websocketProvider = Provider<WebSocketClient>((ref) {
   return WebSocketClient(
     getWsUrl: () => ref.read(instanceProvider).wsUrl,
     getAccessToken: () => ref.read(authProvider).session?.accessToken,
-    onAuthFailure: () => ref.read(authProvider.notifier).forceLogout(),
   );
 });

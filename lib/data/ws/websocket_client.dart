@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -11,12 +12,11 @@ class WebSocketClient {
   WebSocketClient({
     required this._getWsUrl,
     required this._getAccessToken,
-    required this._onAuthFailure,
   });
 
   final String Function() _getWsUrl;
   final String? Function() _getAccessToken;
-  final void Function() _onAuthFailure;
+  final Random _random = Random();
 
   WebSocketChannel? _channel;
   final StreamController<WebSocketEvent> _eventController =
@@ -24,8 +24,9 @@ class WebSocketClient {
 
   Stream<WebSocketEvent> get events => _eventController.stream;
 
-  static const int _maxReconnectAttempts = 10;
   static const int _reconnectDelayMs = 1000;
+  static const int _maxReconnectDelayMs = 30000;
+  static const int _maxBackoffShift = 6;
   static const Duration _heartbeatInterval = Duration(seconds: 30);
 
   int _reconnectAttempts = 0;
@@ -49,8 +50,8 @@ class WebSocketClient {
     _isConnecting = true;
     _intentionalClose = false;
 
-    final uri = Uri.parse('$url?token=$token');
-    _channel = WebSocketChannel.connect(uri);
+    final uri = Uri.parse(url);
+    _channel = WebSocketChannel.connect(uri, protocols: ['zentra', token]);
 
     _channel!.stream.listen(
       _onData,
@@ -106,13 +107,15 @@ class WebSocketClient {
   }
 
   void _onDone() {
+    final channel = _channel;
     _connected = false;
     _stopHeartbeat();
     // Clear the channel handle so a later connect() can open a fresh socket
     // instead of bailing out on the stale (now-closed) one.
     _channel = null;
     _isConnecting = false;
-    if (!_intentionalClose && _channel?.closeCode != 1000) {
+    _messageQueue.clear();
+    if (!_intentionalClose && channel?.closeCode != 1000) {
       _scheduleReconnect();
     }
   }
@@ -131,13 +134,10 @@ class WebSocketClient {
 
   void _scheduleReconnect() {
     if (_intentionalClose) return;
-    if (_reconnectAttempts >= _maxReconnectAttempts) {
-      _onAuthFailure();
-      return;
-    }
-
-    final delay = (_reconnectDelayMs * (1 << _reconnectAttempts))
-        .clamp(0, 30000);
+    final shift = min(_reconnectAttempts, _maxBackoffShift);
+    final baseDelay = min(_reconnectDelayMs * (1 << shift), _maxReconnectDelayMs);
+    final jitter = _random.nextInt(max(baseDelay ~/ 2, 1));
+    final delay = baseDelay + jitter;
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(Duration(milliseconds: delay), () {
       _reconnectAttempts++;
@@ -199,11 +199,17 @@ class WebSocketClient {
     _intentionalClose = true;
     _stopHeartbeat();
     _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempts = 0;
+    _isConnecting = false;
     if (_connected) {
       updatePresence('offline');
-      _channel?.sink.close(1000, 'User disconnected');
     }
+    final channel = _channel;
     _channel = null;
+    if (channel != null) {
+      channel.sink.close(1000, 'User disconnected');
+    }
     _connected = false;
     _messageQueue.clear();
     _activeSubscriptions.clear();
