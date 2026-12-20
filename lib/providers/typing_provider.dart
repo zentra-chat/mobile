@@ -24,16 +24,17 @@ class TypingUser {
 class TypingNotifier extends Notifier<Map<String, Map<String, TypingUser>>> {
   static const Duration timeout = Duration(seconds: 5);
 
-  late final StreamSubscription<WebSocketEvent> _subscription;
-  Timer? _sweep;
-
   @override
   Map<String, Map<String, TypingUser>> build() {
-    _subscription = ref.read(websocketProvider).events.listen(_handleEvent);
-    _sweep = Timer.periodic(const Duration(seconds: 1), (_) => _expire());
+    ref.watch(sessionScopeProvider);
+    final subscription = ref
+        .read(websocketProvider)
+        .events
+        .listen(_handleEvent);
+    final sweep = Timer.periodic(const Duration(seconds: 1), (_) => _expire());
     ref.onDispose(() {
-      _subscription.cancel();
-      _sweep?.cancel();
+      subscription.cancel();
+      sweep.cancel();
     });
     return const {};
   }

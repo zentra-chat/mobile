@@ -14,6 +14,9 @@ class MessageThread extends StatefulWidget {
     required this.scrollController,
     required this.currentUserId,
     required this.loadOlder,
+    this.isLoading = false,
+    this.error,
+    this.onRetry,
     this.userName,
     this.roleName,
     this.onAuthorTap,
@@ -31,6 +34,9 @@ class MessageThread extends StatefulWidget {
   final ScrollController scrollController;
   final String? currentUserId;
   final Future<void> Function() loadOlder;
+  final bool isLoading;
+  final String? error;
+  final VoidCallback? onRetry;
 
   /// Mention resolvers for the stream this thread belongs to.
   final String? Function(String userId)? userName;
@@ -107,6 +113,33 @@ class MessageThreadState extends State<MessageThread> {
   Widget build(BuildContext context) {
     final messages = widget.messages;
     if (messages.isEmpty) {
+      if (widget.error != null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 36,
+                color: ZentraColors.textMuted,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                widget.error!,
+                style: const TextStyle(color: ZentraColors.textMuted),
+              ),
+              if (widget.onRetry != null)
+                TextButton(
+                  onPressed: widget.onRetry,
+                  child: const Text('Retry'),
+                ),
+            ],
+          ),
+        );
+      }
+      if (widget.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
       return Center(
         child: Text(
           widget.emptyLabel,

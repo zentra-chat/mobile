@@ -44,6 +44,7 @@ class BottomRail extends ConsumerWidget {
     final unreadNotifications = notifications.where((n) => !n.isRead).length;
     final unreadDms = ref
         .watch(dmConversationsProvider)
+        .conversations
         .fold<int>(0, (total, c) => total + c.unreadCount);
     final communityId = ref.watch(selectedCommunityIdProvider);
     final unreadChannels = communityId == null

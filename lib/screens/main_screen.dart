@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/layout.dart';
 import '../providers/data_providers.dart';
-import '../providers/dm_providers.dart';
 import '../providers/nav_provider.dart';
 import '../widgets/bottom_rail.dart';
 import '../widgets/channel_sidebar.dart';

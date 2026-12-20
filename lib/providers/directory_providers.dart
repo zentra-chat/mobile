@@ -7,14 +7,16 @@ import 'api_provider.dart';
 // The member list does not carry role assignments, so author name colours are
 // left out rather than guessed at.
 
-final communityMembersProvider =
-    FutureProvider.family<List<CommunityMember>, String>((ref, communityId) async {
+final communityMembersProvider = FutureProvider.autoDispose
+    .family<List<CommunityMember>, String>((ref, communityId) async {
+      ref.watch(sessionScopeProvider);
       final api = ref.read(apiClientProvider);
       return api.getCommunityMembers(communityId);
     });
 
-final communityRolesProvider =
-    FutureProvider.family<List<Role>, String>((ref, communityId) async {
+final communityRolesProvider = FutureProvider.autoDispose
+    .family<List<Role>, String>((ref, communityId) async {
+      ref.watch(sessionScopeProvider);
       final api = ref.read(apiClientProvider);
       return api.getRoles(communityId);
     });
@@ -52,8 +54,9 @@ class CommunityDirectory {
   }
 }
 
-final communityDirectoryProvider =
-    Provider.family<CommunityDirectory, String>((ref, communityId) {
+final communityDirectoryProvider = Provider.autoDispose
+    .family<CommunityDirectory, String>((ref, communityId) {
+      ref.watch(sessionScopeProvider);
       final members = ref.watch(communityMembersProvider(communityId)).value;
       final roles = ref.watch(communityRolesProvider(communityId)).value;
       return CommunityDirectory(members ?? const [], roles ?? const []);

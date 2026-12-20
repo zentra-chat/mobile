@@ -8,7 +8,7 @@ const int kMessagePageSize = 50;
 List<Message> appendOlder(
   List<Message> current,
   List<Message> page, {
-  required int limit,
+  int? limit,
 }) => normaliseOrder([...page.reversed, ...current], limit: limit);
 
 /// Applies a reaction event to a message and returns the updated copy.
@@ -139,16 +139,16 @@ List<Message> replaceMessage(List<Message> messages, Message message) {
   ];
 }
 
-/// Sorts oldest first and drops duplicates, then trims to the newest
-/// [limit] entries. A message that appears twice keeps the later copy, which
-/// is the one carrying any edits or reactions applied since it was loaded.
-List<Message> normaliseOrder(List<Message> messages, {int limit = 100}) {
+/// Sorts oldest first and drops duplicates. A message that appears twice keeps
+/// the later copy, which is the one carrying any edits or reactions applied
+/// since it was loaded. Paging keeps however many messages have been loaded.
+List<Message> normaliseOrder(List<Message> messages, {int? limit}) {
   final byId = <String, Message>{};
   for (final message in messages) {
     byId[message.id] = message;
   }
   final unique = byId.values.toList()
     ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-  if (unique.length <= limit) return unique;
+  if (limit == null || unique.length <= limit) return unique;
   return unique.sublist(unique.length - limit);
 }

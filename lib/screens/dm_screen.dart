@@ -40,25 +40,43 @@ class _ConversationList extends ConsumerWidget {
       appBar: AppBar(title: const Text('Direct Messages')),
       body: RefreshIndicator(
         onRefresh: ref.read(dmConversationsProvider.notifier).refresh,
-        child: conversations.isEmpty
+        child: conversations.conversations.isEmpty
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                children: const [
-                  SizedBox(height: 120),
-                  Center(
-                    child: Text(
-                      'No conversations yet. Open one from a profile card.',
-                      style: TextStyle(color: ZentraColors.textMuted),
-                      textAlign: TextAlign.center,
+                children: [
+                  const SizedBox(height: 120),
+                  if (conversations.isLoading)
+                    const Center(child: CircularProgressIndicator())
+                  else if (conversations.error != null) ...[
+                    Center(
+                      child: Text(
+                        conversations.error!,
+                        style: const TextStyle(color: ZentraColors.textMuted),
+                      ),
                     ),
-                  ),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => ref
+                            .read(dmConversationsProvider.notifier)
+                            .refresh(),
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                  ] else
+                    const Center(
+                      child: Text(
+                        'No conversations yet. Open one from a profile card.',
+                        style: TextStyle(color: ZentraColors.textMuted),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                 ],
               )
             : ListView.separated(
-                itemCount: conversations.length,
+                itemCount: conversations.conversations.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, index) {
-                  final conversation = conversations[index];
+                  final conversation = conversations.conversations[index];
                   return ListTile(
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -197,7 +215,11 @@ class _ConversationViewState extends ConsumerState<_ConversationView> {
 
   @override
   Widget build(BuildContext context) {
-    final conversation = _find(ref.watch(dmConversationsProvider), widget.id);
+    final conversation = _find(
+      ref.watch(dmConversationsProvider).conversations,
+      widget.id,
+    );
+    final feed = ref.watch(dmMessagesProvider(widget.id));
     final selfId = ref.watch(authProvider).session?.user.id;
     final participants = conversation == null
         ? const <User>[]
@@ -225,7 +247,11 @@ class _ConversationViewState extends ConsumerState<_ConversationView> {
           Expanded(
             child: MessageThread(
               key: _threadKey,
-              messages: ref.watch(dmMessagesProvider(widget.id)),
+              messages: feed.messages,
+              isLoading: feed.isLoading,
+              error: feed.error,
+              onRetry: () =>
+                  ref.read(dmMessagesProvider(widget.id).notifier).retry(),
               scrollController: _scrollController,
               currentUserId: selfId,
               loadOlder: () =>

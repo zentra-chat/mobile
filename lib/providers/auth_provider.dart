@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_config.dart';
-import '../data/api/api_client.dart';
 import '../data/models/index.dart';
 import '../data/storage/token_storage.dart';
 import '../data/ws/websocket_client.dart';

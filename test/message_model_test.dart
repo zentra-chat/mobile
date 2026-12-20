@@ -186,4 +186,23 @@ void main() {
     final merged = appendOlder(current, older, limit: 100);
     expect(merged.map((m) => m.id), ['m1', 'm2', 'm3']);
   });
+
+  test('paging older history accumulates past a single page', () {
+    Message at(int i) => Message.fromJson(
+      messageJson(
+        id: 'm$i',
+        createdAt: DateTime.utc(2026, 1, 1, 0, i).toIso8601String(),
+      ),
+    );
+    List<Message> page(int from, int to) => [
+      for (var i = from; i >= to; i--) at(i),
+    ];
+
+    var merged = [for (var i = 100; i < 150; i++) at(i)];
+    merged = appendOlder(merged, page(99, 50));
+    merged = appendOlder(merged, page(49, 0));
+    expect(merged.length, 150);
+    expect(merged.first.id, 'm0');
+    expect(merged.last.id, 'm149');
+  });
 }

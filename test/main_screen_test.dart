@@ -19,7 +19,7 @@ class _EmptyNotifications extends NotificationsNotifier {
 
 class _EmptyConversations extends DmConversationsNotifier {
   @override
-  List<DMConversation> build() => const [];
+  DmConversationsState build() => const DmConversationsState(isLoading: false);
 }
 
 ProviderContainer buildContainer() {

@@ -8,7 +8,6 @@ import '../services/notification_service.dart';
 import 'api_provider.dart';
 import 'auth_provider.dart';
 import 'data_providers.dart';
-import 'dm_providers.dart';
 import 'lifecycle_provider.dart';
 
 final notificationServiceProvider = Provider<NotificationService>(
@@ -16,24 +15,30 @@ final notificationServiceProvider = Provider<NotificationService>(
 );
 
 class NotificationsNotifier extends Notifier<List<Notification>> {
-  late final StreamSubscription<WebSocketEvent> _subscription;
+  int _generation = 0;
 
   @override
   List<Notification> build() {
-    _load();
-    _subscription = ref
+    ref.watch(sessionScopeProvider);
+    final generation = ++_generation;
+    _load(generation);
+    final subscription = ref
         .read(websocketProvider)
         .events
         .listen(_handleEvent);
-    ref.onDispose(_subscription.cancel);
+    ref.onDispose(() {
+      _generation++;
+      subscription.cancel();
+    });
     return const [];
   }
 
-  Future<void> _load() async {
+  Future<void> _load(int generation) async {
     try {
       final notifications = await ref
           .read(apiClientProvider)
           .getNotifications(limit: 50);
+      if (generation != _generation) return;
       state = notifications;
     } catch (e) {
       debugPrint('Failed to load notifications: $e');
@@ -98,27 +103,34 @@ class NotificationsNotifier extends Notifier<List<Notification>> {
   }
 
   Future<void> markRead(String id) async {
+    final generation = _generation;
     try {
       await ref.read(apiClientProvider).markNotificationRead(id);
     } catch (e) {
       debugPrint('Failed to mark notification $id as read: $e');
       return;
     }
+    if (generation != _generation) return;
     state = [
       for (final n in state)
         if (n.id == id) n.copyWith(isRead: true) else n,
     ];
   }
 
-  Future<void> refresh() => _load();
+  Future<void> refresh() {
+    final generation = ++_generation;
+    return _load(generation);
+  }
 
   Future<void> markAllRead() async {
+    final generation = _generation;
     try {
       await ref.read(apiClientProvider).markAllNotificationsRead();
     } catch (e) {
       debugPrint('Failed to mark all notifications as read: $e');
       return;
     }
+    if (generation != _generation) return;
     state = [for (final n in state) n.copyWith(isRead: true)];
   }
 }

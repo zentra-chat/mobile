@@ -60,6 +60,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final communityId = ref.watch(selectedCommunityIdProvider);
     final channelId = ref.watch(selectedChannelIdProvider);
+    final feed = channelId == null
+        ? null
+        : ref.watch(channelMessagesProvider(channelId));
     final userId = ref.watch(authProvider).session?.user.id;
     final directory = communityId == null
         ? null
@@ -92,7 +95,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 Expanded(
                   child: MessageThread(
                     key: _threadKey,
-                    messages: ref.watch(channelMessagesProvider(channelId)),
+                    messages: feed!.messages,
+                    isLoading: feed.isLoading,
+                    error: feed.error,
+                    onRetry: () => ref
+                        .read(channelMessagesProvider(channelId).notifier)
+                        .retry(),
                     scrollController: _scrollController,
                     currentUserId: userId,
                     loadOlder: () =>

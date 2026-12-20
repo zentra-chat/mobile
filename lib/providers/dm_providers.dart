@@ -3,52 +3,86 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/messages/message_feed.dart';
 import '../data/messages/message_ops.dart';
 import '../data/models/index.dart';
 import 'api_provider.dart';
 import 'auth_provider.dart';
+import 'message_feed_notifier.dart';
+import 'selection_providers.dart';
 
-class _StringNullNotifier extends Notifier<String?> {
-  @override
-  String? build() => null;
-  void set(String? value) => state = value;
+export 'selection_providers.dart';
+
+/// Loading and error state for the direct message conversation list.
+class DmConversationsState {
+  final List<DMConversation> conversations;
+  final bool isLoading;
+  final String? error;
+
+  const DmConversationsState({
+    this.conversations = const [],
+    this.isLoading = true,
+    this.error,
+  });
+
+  static const Object _unset = Object();
+
+  DmConversationsState copyWith({
+    List<DMConversation>? conversations,
+    bool? isLoading,
+    Object? error = _unset,
+  }) {
+    return DmConversationsState(
+      conversations: conversations ?? this.conversations,
+      isLoading: isLoading ?? this.isLoading,
+      error: identical(error, _unset) ? this.error : error as String?,
+    );
+  }
 }
-
-/// The direct message conversation currently open, if any.
-final selectedConversationIdProvider =
-    NotifierProvider<_StringNullNotifier, String?>(_StringNullNotifier.new);
 
 /// Direct message conversations, newest activity first. The list stays live
 /// through the gateway so a new message updates the preview and the unread
 /// badge without a refetch.
-class DmConversationsNotifier extends Notifier<List<DMConversation>> {
-  late final StreamSubscription<WebSocketEvent> _subscription;
+class DmConversationsNotifier extends Notifier<DmConversationsState> {
+  bool _disposed = false;
+  int _generation = 0;
 
   @override
-  List<DMConversation> build() {
-    _load();
-    _subscription = ref
+  DmConversationsState build() {
+    ref.watch(sessionScopeProvider);
+    _disposed = false;
+    _load(initial: true);
+    final subscription = ref
         .read(websocketProvider)
         .events
         .listen(_handleEvent);
-    ref.onDispose(_subscription.cancel);
-    return const [];
+    ref.onDispose(() {
+      _disposed = true;
+      _generation++;
+      subscription.cancel();
+    });
+    return const DmConversationsState();
   }
 
-  bool _loaded = false;
-
-  bool get isLoaded => _loaded;
-
-  Future<void> _load() async {
+  Future<void> _load({bool initial = false}) async {
+    final generation = ++_generation;
+    if (!initial) state = state.copyWith(isLoading: true, error: null);
     try {
       final conversations = await ref
           .read(apiClientProvider)
           .getDmConversations();
-      state = conversations;
+      if (_disposed || generation != _generation) return;
+      state = DmConversationsState(
+        conversations: conversations,
+        isLoading: false,
+      );
     } catch (e) {
       debugPrint('Failed to load DM conversations: $e');
-    } finally {
-      _loaded = true;
+      if (_disposed || generation != _generation) return;
+      state = state.copyWith(
+        isLoading: false,
+        error: 'Failed to load conversations',
+      );
     }
   }
 
@@ -66,15 +100,18 @@ class DmConversationsNotifier extends Notifier<List<DMConversation>> {
           _applyMessage(message, selfId: selfId, isNew: false);
         case WebSocketEventType.dmMessageDelete:
           final data = DmMessageDeleteEvent.fromJson(event.data);
-          final index = state.indexWhere((c) => c.id == data.conversationId);
+          final conversations = state.conversations;
+          final index = conversations.indexWhere(
+            (c) => c.id == data.conversationId,
+          );
           if (index == -1) return;
-          final next = [...state];
+          final next = [...conversations];
           next[index] = next[index].copyWith(
             lastMessage: next[index].lastMessage?.id == data.messageId
                 ? null
                 : next[index].lastMessage,
           );
-          state = next;
+          state = state.copyWith(conversations: next);
         default:
           return;
       }
@@ -88,7 +125,8 @@ class DmConversationsNotifier extends Notifier<List<DMConversation>> {
     required String selfId,
     required bool isNew,
   }) {
-    final index = state.indexWhere((c) => c.id == message.channelId);
+    final conversations = state.conversations;
+    final index = conversations.indexWhere((c) => c.id == message.channelId);
     final isOpen = ref.read(selectedConversationIdProvider) == message.channelId;
     final isMine = message.authorId == selfId;
 
@@ -98,12 +136,12 @@ class DmConversationsNotifier extends Notifier<List<DMConversation>> {
       return;
     }
 
-    final existing = state[index];
+    final existing = conversations[index];
     // Only a new message raises the unread count; an edit does not.
     final unread = !isNew || isOpen || isMine
         ? existing.unreadCount
         : existing.unreadCount + 1;
-    final next = [...state];
+    final next = [...conversations];
     next[index] = existing.copyWith(
       lastMessage: message,
       unreadCount: unread,
@@ -113,203 +151,144 @@ class DmConversationsNotifier extends Notifier<List<DMConversation>> {
       final bTime = b.lastMessage?.createdAt ?? b.updatedAt;
       return bTime.compareTo(aTime);
     });
-    state = next;
+    state = state.copyWith(conversations: next);
   }
 
   Future<void> _reloadAfterUnknownConversation(String conversationId) async {
-    final before = state.length;
+    final before = state.conversations.length;
     await _load();
-    if (state.length == before) {
+    if (state.conversations.length == before) {
       debugPrint('Unknown DM conversation $conversationId could not be loaded');
     }
   }
 
   void markRead(String conversationId) {
-    final index = state.indexWhere((c) => c.id == conversationId);
-    if (index == -1 || state[index].unreadCount == 0) return;
-    final next = [...state];
+    final conversations = state.conversations;
+    final index = conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1 || conversations[index].unreadCount == 0) return;
+    final next = [...conversations];
     next[index] = next[index].copyWith(unreadCount: 0);
-    state = next;
+    state = state.copyWith(conversations: next);
   }
 
   Future<DMConversation> openWith(User user) async {
+    final generation = _generation;
     final conversation = await ref
         .read(apiClientProvider)
         .createDmConversation(user.id);
-    if (!state.any((c) => c.id == conversation.id)) {
-      state = [conversation, ...state];
+    if (_disposed || generation != _generation) return conversation;
+    if (!state.conversations.any((c) => c.id == conversation.id)) {
+      state = state.copyWith(
+        conversations: [conversation, ...state.conversations],
+      );
     }
     return conversation;
   }
 }
 
-final dmConversationsProvider =
-    NotifierProvider<DmConversationsNotifier, List<DMConversation>>(
-      DmConversationsNotifier.new,
-    );
+final dmConversationsProvider = NotifierProvider.autoDispose<
+  DmConversationsNotifier,
+  DmConversationsState
+>(DmConversationsNotifier.new);
 
 /// Live message list for a direct message conversation.
-class DmMessagesNotifier extends Notifier<List<Message>> {
+class DmMessagesNotifier extends MessageFeedNotifier {
   DmMessagesNotifier(this.conversationId);
 
   final String conversationId;
-  late final StreamSubscription<WebSocketEvent> _subscription;
-
-  bool _hasMore = true;
-  bool _loadingOlder = false;
-  Future<void>? _firstPage;
-
-  bool get hasMore => _hasMore;
-  bool get isLoadingOlder => _loadingOlder;
 
   @override
-  List<Message> build() {
-    _firstPage = _load();
-    final socket = ref.read(websocketProvider);
-    _subscription = socket.events.listen(_handleEvent);
-    socket.subscribe(conversationId);
-    ref.onDispose(() {
-      _subscription.cancel();
-      socket.unsubscribe(conversationId);
-    });
-    return const [];
+  String get streamId => conversationId;
+
+  @override
+  Future<List<Message>> fetchHistory({String? before}) {
+    return ref
+        .read(apiClientProvider)
+        .getDmMessages(
+          conversationId,
+          limit: kMessagePageSize,
+          before: before,
+        );
   }
 
-  Future<void> _load() async {
-    try {
-      final messages = await ref
-          .read(apiClientProvider)
-          .getDmMessages(conversationId, limit: kMessagePageSize);
-      state = appendOlder(const [], messages, limit: 100);
-      _hasMore = messages.length >= kMessagePageSize;
-    } catch (e) {
-      debugPrint('Failed to load DM messages for $conversationId: $e');
-    }
+  @override
+  Future<Message> sendRequest(String content, {String? replyToId}) {
+    return ref
+        .read(apiClientProvider)
+        .sendDmMessage(conversationId, content, replyToId: replyToId);
   }
 
-  Future<void> loadOlder() async {
-    // Paging before the first page lands would page from the wrong cursor.
-    await _firstPage;
-    if (_loadingOlder || !_hasMore || state.isEmpty) return;
-    _loadingOlder = true;
-    try {
-      final older = await ref.read(apiClientProvider).getDmMessages(
-        conversationId,
-        limit: kMessagePageSize,
-        before: state.first.id,
-      );
-      _hasMore = older.length >= kMessagePageSize;
-      state = appendOlder(state, older, limit: 100);
-    } catch (e) {
-      debugPrint('Failed to load older DM messages for $conversationId: $e');
-    } finally {
-      _loadingOlder = false;
-    }
+  @override
+  Future<Message> editRequest(String messageId, String content) {
+    return ref.read(apiClientProvider).editDmMessage(messageId, content);
   }
 
-  void _handleEvent(WebSocketEvent event) {
-    try {
-      final selfId = ref.read(authProvider).session?.user.id ?? '';
-      switch (event.type) {
-        case WebSocketEventType.dmMessageCreate:
-          final message = mapDmMessage(RawDmMessage.fromJson(event.data));
-          if (message.channelId != conversationId) return;
-          if (state.any((m) => m.id == message.id)) return;
-          state = [...state, message];
-        case WebSocketEventType.dmMessageUpdate:
-          final message = mapDmMessage(RawDmMessage.fromJson(event.data));
-          if (message.channelId != conversationId) return;
-          state = replaceMessage(state, message);
-        case WebSocketEventType.dmMessageDelete:
-          final data = DmMessageDeleteEvent.fromJson(event.data);
-          if (data.conversationId != conversationId) return;
-          state = state.where((m) => m.id != data.messageId).toList();
-        case WebSocketEventType.dmReactionAdd:
-          final data = DmReactionEvent.fromJson(event.data);
-          if (data.conversationId != conversationId) return;
-          state = updateReaction(
-            state,
+  @override
+  Future<void> deleteRequest(String messageId) {
+    return ref.read(apiClientProvider).deleteDmMessage(messageId);
+  }
+
+  @override
+  Future<void> addReactionRequest(String messageId, String emoji) {
+    return ref.read(apiClientProvider).addDmReaction(messageId, emoji);
+  }
+
+  @override
+  Future<void> removeReactionRequest(String messageId, String emoji) {
+    return ref.read(apiClientProvider).removeDmReaction(messageId, emoji);
+  }
+
+  @override
+  void handleEvent(WebSocketEvent event) {
+    switch (event.type) {
+      case WebSocketEventType.dmMessageCreate:
+        final message = mapDmMessage(RawDmMessage.fromJson(event.data));
+        if (message.channelId != conversationId) return;
+        if (state.messages.any((m) => m.id == message.id)) return;
+        setMessages([...state.messages, message]);
+      case WebSocketEventType.dmMessageUpdate:
+        final message = mapDmMessage(RawDmMessage.fromJson(event.data));
+        if (message.channelId != conversationId) return;
+        setMessages(replaceMessage(state.messages, message));
+      case WebSocketEventType.dmMessageDelete:
+        final data = DmMessageDeleteEvent.fromJson(event.data);
+        if (data.conversationId != conversationId) return;
+        setMessages(
+          state.messages.where((m) => m.id != data.messageId).toList(),
+        );
+      case WebSocketEventType.dmReactionAdd:
+        final data = DmReactionEvent.fromJson(event.data);
+        if (data.conversationId != conversationId) return;
+        setMessages(
+          updateReaction(
+            state.messages,
             messageId: data.messageId,
             emoji: data.emoji,
             userId: data.userId,
             added: true,
             currentUserId: selfId,
-          );
-        case WebSocketEventType.dmReactionRemove:
-          final data = DmReactionEvent.fromJson(event.data);
-          if (data.conversationId != conversationId) return;
-          state = updateReaction(
-            state,
+          ),
+        );
+      case WebSocketEventType.dmReactionRemove:
+        final data = DmReactionEvent.fromJson(event.data);
+        if (data.conversationId != conversationId) return;
+        setMessages(
+          updateReaction(
+            state.messages,
             messageId: data.messageId,
             emoji: data.emoji,
             userId: data.userId,
             added: false,
             currentUserId: selfId,
-          );
-        default:
-          return;
-      }
-    } catch (e) {
-      debugPrint('Failed to handle DM event ${event.type}: $e');
+          ),
+        );
+      default:
+        return;
     }
-  }
-
-  Future<void> send(String content, {String? replyToId}) async {
-    final trimmed = content.trim();
-    if (trimmed.isEmpty) return;
-    final message = await ref.read(apiClientProvider).sendDmMessage(
-      conversationId,
-      trimmed,
-      replyToId: replyToId,
-    );
-    state = normaliseOrder([...state, message]);
-  }
-
-  Future<void> toggleReaction(String messageId, String emoji, bool reacted) async {
-    final selfId = ref.read(authProvider).session?.user.id ?? '';
-    state = toggleReactionLocally(
-      state,
-      messageId: messageId,
-      emoji: emoji,
-      currentUserId: selfId,
-    );
-    final api = ref.read(apiClientProvider);
-    try {
-      if (reacted) {
-        await api.removeDmReaction(messageId, emoji);
-      } else {
-        await api.addDmReaction(messageId, emoji);
-      }
-    } catch (e) {
-      debugPrint('Failed to toggle DM reaction $emoji on $messageId: $e');
-      state = updateReaction(
-        state,
-        messageId: messageId,
-        emoji: emoji,
-        userId: selfId,
-        added: !reacted,
-        currentUserId: selfId,
-      );
-      rethrow;
-    }
-  }
-
-  Future<void> edit(String messageId, String content) async {
-    await ref.read(apiClientProvider).editDmMessage(messageId, content.trim());
-    final index = state.indexWhere((m) => m.id == messageId);
-    if (index == -1) return;
-    final next = [...state];
-    next[index] = next[index].copyWith(content: content.trim(), isEdited: true);
-    state = next;
-  }
-
-  Future<void> delete(String messageId) async {
-    await ref.read(apiClientProvider).deleteDmMessage(messageId);
-    state = state.where((m) => m.id != messageId).toList();
   }
 }
 
-final dmMessagesProvider =
-    NotifierProvider.family<DmMessagesNotifier, List<Message>, String>(
+final dmMessagesProvider = NotifierProvider.autoDispose
+    .family<DmMessagesNotifier, MessageFeedState, String>(
       DmMessagesNotifier.new,
     );
