@@ -39,7 +39,6 @@ class ApiClient {
     required this._getBaseUrl,
     required this._getAccessToken,
     required this._onUnauthorized,
-    required this._onAuthFailure,
   }) {
     _dio.interceptors.add(
       InterceptorsWrapper(
@@ -59,7 +58,6 @@ class ApiClient {
   final String Function() _getBaseUrl;
   final String? Function() _getAccessToken;
   final Future<bool> Function() _onUnauthorized;
-  final void Function() _onAuthFailure;
 
   final Dio _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 15),
@@ -83,7 +81,6 @@ class ApiClient {
           // fall through to failure handling below
         }
       }
-      _onAuthFailure();
     }
 
     if (err.response != null) {
@@ -195,8 +192,11 @@ class ApiClient {
     return RegisterResponse.fromJson(payload);
   }
 
-  Future<void> logout() async {
-    await _run(() => _dio.post('/auth/logout'), (_) => null);
+  Future<void> logout(String refreshToken) async {
+    await _run(
+      () => _dio.post('/auth/logout', data: {'refreshToken': refreshToken}),
+      (_) => null,
+    );
   }
 
   // Used by the auth notifier to refresh the session; performs no auth header.

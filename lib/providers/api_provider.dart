@@ -13,7 +13,6 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     getBaseUrl: () => ref.read(instanceProvider).apiBaseUrl,
     getAccessToken: () => ref.read(authProvider).session?.accessToken,
     onUnauthorized: () => ref.read(authProvider.notifier).refreshSession(),
-    onAuthFailure: () => ref.read(authProvider.notifier).forceLogout(),
   );
 });
 

@@ -103,7 +103,8 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  // Attempt to refresh the access token. Returns false (and logs out) on failure.
+  // Attempt to refresh the access token. Only a definitive auth rejection
+  // clears the session; network and server failures keep it for retry.
   // Guarded so concurrent 401s don't trigger multiple simultaneous refreshes.
   Future<bool> refreshSession() async {
     final session = state.session;
@@ -126,8 +127,14 @@ class AuthNotifier extends Notifier<AuthState> {
       await _storage.saveSession(activeId, next);
       state = state.copyWith(session: next);
       return true;
+    } on ApiException catch (e) {
+      final status = e.statusCode;
+      final rejected = status == 401 || status == 403;
+      if (rejected) {
+        forceLogout();
+      }
+      return false;
     } catch (_) {
-      forceLogout();
       return false;
     } finally {
       _refreshing = false;
@@ -137,10 +144,13 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> logout() async {
     // Dropped before the session ends, since the call needs to be authorised.
     await ref.read(pushRegistrationProvider.notifier).unregister();
-    try {
-      await _api.logout();
-    } catch (_) {
-      // Best effort; we still clear the local session below.
+    final session = state.session;
+    if (session != null) {
+      try {
+        await _api.logout(session.refreshToken);
+      } catch (_) {
+        // Best effort; we still clear the local session below.
+      }
     }
     await _clearLocal();
   }
