@@ -22,10 +22,9 @@ class _EmptyConversations extends DmConversationsNotifier {
   DmConversationsState build() => const DmConversationsState(isLoading: false);
 }
 
-ProviderContainer buildContainer() {
-  return ProviderContainer(
-    overrides: [
-      communitiesProvider.overrideWith((ref) async => const [
+class _TestCommunities extends CommunitiesNotifier {
+  @override
+  Future<List<Community>> build() async => const [
         Community(
           id: communityId,
           name: 'Test',
@@ -36,7 +35,13 @@ ProviderContainer buildContainer() {
           createdAt: '2025-01-01T00:00:00Z',
           updatedAt: '2025-01-01T00:00:00Z',
         ),
-      ]),
+      ];
+}
+
+ProviderContainer buildContainer() {
+  return ProviderContainer(
+    overrides: [
+      communitiesProvider.overrideWith(_TestCommunities.new),
       channelUnreadProvider.overrideWith(
         (ref, id) async => const UnreadCounts(unread: {}, mentions: {}),
       ),

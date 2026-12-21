@@ -42,6 +42,20 @@ class Community {
       updatedAt: json['updatedAt'] as String,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (description != null) 'description': description,
+        if (iconUrl != null) 'iconUrl': iconUrl,
+        if (bannerUrl != null) 'bannerUrl': bannerUrl,
+        'ownerId': ownerId,
+        'isPublic': isPublic,
+        'isOpen': isOpen,
+        'memberCount': memberCount,
+        'createdAt': createdAt,
+        'updatedAt': updatedAt,
+      };
 }
 
 /// Members come back without their roles attached, so role colours are

@@ -1,20 +1,60 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/messages/message_feed.dart';
 import '../data/messages/message_ops.dart';
 import '../data/models/index.dart';
+import '../data/storage/community_cache.dart';
 import 'api_provider.dart';
 import 'message_feed_notifier.dart';
 
 export 'selection_providers.dart';
 
-final communitiesProvider = FutureProvider.autoDispose<List<Community>>((
-  ref,
-) async {
-  ref.watch(sessionScopeProvider);
-  final api = ref.watch(apiClientProvider);
-  return api.getMyCommunities();
-});
+final communityCacheProvider = Provider<CommunityCache>(
+  (ref) => FileCommunityCache(),
+);
+
+// Shows the last known list from disk right away, then refreshes it from the
+// API in the background. Without the disk copy the server rail stays empty for
+// a whole round trip on every launch.
+class CommunitiesNotifier extends AsyncNotifier<List<Community>> {
+  @override
+  Future<List<Community>> build() async {
+    final scope = ref.watch(sessionScopeProvider);
+    final cache = ref.read(communityCacheProvider);
+    final cached = await cache.load(scope);
+    if (cached != null) {
+      unawaited(_refresh(scope, cache));
+      return cached;
+    }
+    final fresh = await _fetch();
+    await cache.save(scope, fresh);
+    return fresh;
+  }
+
+  Future<List<Community>> _fetch() {
+    return ref.read(apiClientProvider).getMyCommunities();
+  }
+
+  Future<void> _refresh(String scope, CommunityCache cache) async {
+    try {
+      final fresh = await _fetch();
+      await cache.save(scope, fresh);
+      if (!ref.mounted) return;
+      state = AsyncData(fresh);
+    } catch (e) {
+      // The cached list stays on screen; the next launch retries.
+      debugPrint('Failed to refresh communities: $e');
+    }
+  }
+}
+
+final communitiesProvider =
+    AsyncNotifierProvider.autoDispose<CommunitiesNotifier, List<Community>>(
+      CommunitiesNotifier.new,
+    );
 
 final channelsProvider =
     FutureProvider.autoDispose.family<List<Channel>, String>((
