@@ -38,8 +38,11 @@ abstract class MessageFeedNotifier extends Notifier<MessageFeedState> {
     _disposed = false;
     final generation = ++_generation;
     final socket = ref.read(websocketProvider);
+    // Only the disposed check belongs here. Comparing against the captured
+    // generation would drop every event after retry() bumps it, since the
+    // subscription itself is not rebuilt.
     final subscription = socket.events.listen((event) {
-      if (_disposed || generation != _generation) return;
+      if (_disposed) return;
       try {
         handleEvent(event);
       } catch (e) {
