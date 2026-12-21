@@ -87,13 +87,20 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<void> login(String login, String password) async {
+  // Returns true when signed in, false when the server asked for a second
+  // factor. Nothing is stored until the login is complete.
+  Future<bool> login(String login, String password, {String? totpCode}) async {
     state = state.copyWith(status: AuthStatus.authenticating, error: null);
     try {
       final response = await _api.login(LoginRequest(
         login: login,
         password: password,
+        totpCode: totpCode,
       ));
+      if (response.requires2FA) {
+        state = state.copyWith(status: AuthStatus.unauthenticated);
+        return false;
+      }
       final session = Session.fromAuth(response);
       final activeId = _activeId ?? AppConfig.defaultInstance.id;
       // Persistence is best-effort: if the secure store is unavailable the
@@ -108,6 +115,7 @@ class AuthNotifier extends Notifier<AuthState> {
         session: session,
       );
       _ws.connect();
+      return true;
     } on ApiException catch (e) {
       state = state.copyWith(
         status: AuthStatus.unauthenticated,

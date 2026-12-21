@@ -18,12 +18,15 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _codeController = TextEditingController();
   bool _loading = false;
+  bool _requires2FA = false;
 
   @override
   void dispose() {
     _loginController.dispose();
     _passwordController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
@@ -31,9 +34,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      await ref
-          .read(authProvider.notifier)
-          .login(_loginController.text.trim(), _passwordController.text);
+      final signedIn = await ref.read(authProvider.notifier).login(
+            _loginController.text.trim(),
+            _passwordController.text,
+            totpCode: _requires2FA ? _codeController.text.trim() : null,
+          );
+      if (!signedIn && mounted) {
+        setState(() => _requires2FA = true);
+      }
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -91,22 +99,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ],
                 ),
                 const SizedBox(height: 24),
-                TextField(
-                  controller: _loginController,
-                  decoration: const InputDecoration(labelText: 'Username or email'),
-                  autofillHints: const [AutofillHints.username],
-                  enabled: !_loading,
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _passwordController,
-                  decoration: const InputDecoration(labelText: 'Password'),
-                  obscureText: true,
-                  autofillHints: const [AutofillHints.password],
-                  enabled: !_loading,
-                  onSubmitted: (_) => _submit(),
-                ),
+                if (!_requires2FA) ...[
+                  TextField(
+                    controller: _loginController,
+                    decoration: const InputDecoration(labelText: 'Username or email'),
+                    autofillHints: const [AutofillHints.username],
+                    enabled: !_loading,
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _passwordController,
+                    decoration: const InputDecoration(labelText: 'Password'),
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    enabled: !_loading,
+                    onSubmitted: (_) => _submit(),
+                  ),
+                ] else ...[
+                  Text(
+                    'Enter the code from your authenticator app, or a backup code.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _codeController,
+                    decoration: const InputDecoration(labelText: 'Authentication code'),
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    enabled: !_loading,
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  TextButton(
+                    onPressed: _loading
+                        ? null
+                        : () => setState(() {
+                              _requires2FA = false;
+                              _codeController.clear();
+                            }),
+                    child: const Text('Back'),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _loading ? null : _submit,

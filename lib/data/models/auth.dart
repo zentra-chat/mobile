@@ -1,10 +1,10 @@
 import 'user.dart';
 
 class AuthResponse {
-  final FullUser user;
-  final String accessToken;
-  final String refreshToken;
-  final String expiresAt;
+  final FullUser? user;
+  final String? accessToken;
+  final String? refreshToken;
+  final String? expiresAt;
   final bool requires2FA;
 
   const AuthResponse({
@@ -16,11 +16,12 @@ class AuthResponse {
   });
 
   factory AuthResponse.fromJson(Map<String, dynamic> json) {
+    final user = json['user'];
     return AuthResponse(
-      user: FullUser.fromJson(json['user'] as Map<String, dynamic>),
-      accessToken: json['accessToken'] as String,
-      refreshToken: json['refreshToken'] as String,
-      expiresAt: json['expiresAt'] as String,
+      user: user is Map<String, dynamic> ? FullUser.fromJson(user) : null,
+      accessToken: json['accessToken'] as String?,
+      refreshToken: json['refreshToken'] as String?,
+      expiresAt: json['expiresAt'] as String?,
       requires2FA: json['requires2FA'] as bool? ?? false,
     );
   }
@@ -105,11 +106,18 @@ class Session {
   });
 
   factory Session.fromAuth(AuthResponse auth) {
+    final user = auth.user;
+    final accessToken = auth.accessToken;
+    final refreshToken = auth.refreshToken;
+    final expiresAt = auth.expiresAt;
+    if (user == null || accessToken == null || refreshToken == null || expiresAt == null) {
+      throw StateError('Auth response did not contain a session');
+    }
     return Session(
-      user: auth.user,
-      accessToken: auth.accessToken,
-      refreshToken: auth.refreshToken,
-      expiresAt: auth.expiresAt,
+      user: user,
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expiresAt: expiresAt,
     );
   }
 
