@@ -89,11 +89,11 @@ class AppConfig {
     id: 'default',
     url: String.fromEnvironment(
       'ZENTRA_INSTANCE_URL',
-      defaultValue: 'http://localhost:8080',
+      defaultValue: 'https://zentra-main.abstractmelon.net',
     ),
     name: String.fromEnvironment(
       'ZENTRA_INSTANCE_NAME',
-      defaultValue: 'Zentra Local',
+      defaultValue: 'Zentra Main',
     ),
   );
 

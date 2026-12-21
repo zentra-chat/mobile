@@ -11,7 +11,7 @@ flutter run
 ```
 
 The backend instance is configurable. By default it points at
-`http://localhost:8080`. 
+`https://zentra-main.abstractmelon.net`.
 
 Override it with a build define:
 
