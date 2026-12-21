@@ -9,6 +9,7 @@ Map<String, dynamic> messageJson({
   String createdAt = '2026-01-01T00:00:00Z',
   Map<String, dynamic>? replyTo,
   List<dynamic>? reactions,
+  List<dynamic>? attachments,
 }) {
   return {
     'id': id,
@@ -26,6 +27,7 @@ Map<String, dynamic> messageJson({
       'createdAt': '2025-01-01T00:00:00Z',
     },
     'reactions': ?reactions,
+    'attachments': ?attachments,
     'replyTo': ?replyTo,
   };
 }
@@ -68,6 +70,51 @@ void main() {
     expect(message.linkPreviews, isEmpty);
     expect(message.replyTo, isNull);
     expect(message.content, 'hello');
+  });
+
+  test('parses attachments with thumbnail, size and dimensions', () {
+    final message = Message.fromJson(
+      messageJson(
+        attachments: [
+          {
+            'id': 'a1',
+            'filename': 'cat.png',
+            'contentType': 'image/png',
+            'size': 1234,
+            'url': 'https://cdn.example/cat.png',
+            'thumbnailUrl': 'https://cdn.example/cat_thumb.jpg',
+            'width': 640,
+            'height': 480,
+          },
+        ],
+      ),
+    );
+    final attachment = message.attachments.single;
+    expect(attachment.id, 'a1');
+    expect(attachment.filename, 'cat.png');
+    expect(attachment.contentType, 'image/png');
+    expect(attachment.size, 1234);
+    expect(attachment.thumbnailUrl, 'https://cdn.example/cat_thumb.jpg');
+    expect(attachment.width, 640);
+    expect(attachment.height, 480);
+    expect(message.summaryText, 'hello');
+  });
+
+  test('an attachment-only message summarizes as an attachment', () {
+    final message = Message.fromJson({
+      ...messageJson(
+        attachments: [
+          {
+            'id': 'a1',
+            'filename': 'notes.pdf',
+            'size': 10,
+            'url': 'https://cdn.example/notes.pdf',
+          },
+        ],
+      ),
+      'content': '',
+    });
+    expect(message.summaryText, '[Attachment message]');
   });
 
   test('reaction events adjust the count and the reacted flag', () {

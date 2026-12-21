@@ -110,12 +110,20 @@ class ChannelMessagesNotifier extends MessageFeedNotifier {
   }
 
   @override
-  Future<Message> sendRequest(String content, {String? replyToId}) {
+  Future<Message> sendRequest(
+    String content, {
+    String? replyToId,
+    List<String>? attachments,
+  }) {
     return ref
         .read(apiClientProvider)
         .sendMessage(
           channelId,
-          SendMessageRequest(content: content, replyToId: replyToId),
+          SendMessageRequest(
+            content: content,
+            replyToId: replyToId,
+            attachments: attachments,
+          ),
         );
   }
 

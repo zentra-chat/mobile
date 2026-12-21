@@ -14,7 +14,11 @@ void usePhoneView(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Widget host({ReplyTarget? reply, List<String> typing = const []}) {
+Widget host({
+  ReplyTarget? reply,
+  List<String> typing = const [],
+  AttachmentUploader? upload,
+}) {
   return MaterialApp(
     home: Scaffold(
       body: Column(
@@ -23,7 +27,8 @@ Widget host({ReplyTarget? reply, List<String> typing = const []}) {
           MessageComposer(
             typingNames: typing,
             replyTo: reply,
-            onSend: (_, {replyToId, editing}) {},
+            uploadAttachment: upload,
+            onSend: (_, {replyToId, editing, attachmentIds}) async => true,
           ),
         ],
       ),
@@ -94,5 +99,47 @@ void main() {
     expect(after.bottom, before.bottom);
     expect(after.top, lessThan(before.top));
     expect(find.text('ada is typing...'), findsOneWidget);
+  });
+
+  testWidgets('attaching is only offered when uploads are wired', (
+    tester,
+  ) async {
+    usePhoneView(tester);
+    await tester.pumpWidget(host());
+    expect(find.byIcon(Icons.add), findsNothing);
+
+    await tester.pumpWidget(host(upload: (file) async => 'a1'));
+    expect(find.byIcon(Icons.add), findsOneWidget);
+  });
+
+  testWidgets('a failed send keeps the draft', (tester) async {
+    usePhoneView(tester);
+    var succeed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              const Expanded(child: SizedBox.shrink()),
+              MessageComposer(
+                onSend: (_, {replyToId, editing, attachmentIds}) async =>
+                    succeed,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(find.text('hello'), findsOneWidget);
+
+    succeed = true;
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(find.text('hello'), findsNothing);
   });
 }

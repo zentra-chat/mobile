@@ -359,22 +359,33 @@ class _Composer extends ConsumerWidget {
       onCancelReply: onCancelReply,
       onCancelEdit: onCancelEdit,
       onTyping: () => ref.read(websocketProvider).sendTyping(conversationId),
-      onSend: (content, {replyToId, editing}) async {
+      uploadAttachment: (file) async {
+        final attachment = await ref
+            .read(apiClientProvider)
+            .uploadDmAttachment(file, conversationId);
+        return attachment.id;
+      },
+      onSend: (content, {replyToId, editing, attachmentIds}) async {
         try {
           if (editing != null) {
             await notifier.edit(editing.id, content);
           } else {
-            await notifier.send(content, replyToId: replyToId);
+            await notifier.send(
+              content,
+              replyToId: replyToId,
+              attachments: attachmentIds,
+            );
           }
         } catch (e) {
-          if (!context.mounted) return;
+          if (!context.mounted) return false;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Could not send the message: $e')),
           );
-          return;
+          return false;
         }
         onCancelReply();
         onCancelEdit();
+        return true;
       },
     );
   }

@@ -15,7 +15,11 @@ import 'auth_provider.dart';
 abstract class MessageFeedNotifier extends Notifier<MessageFeedState> {
   String get streamId;
   Future<List<Message>> fetchHistory({String? before});
-  Future<Message> sendRequest(String content, {String? replyToId});
+  Future<Message> sendRequest(
+    String content, {
+    String? replyToId,
+    List<String>? attachments,
+  });
   Future<Message> editRequest(String messageId, String content);
   Future<void> deleteRequest(String messageId);
   Future<void> addReactionRequest(String messageId, String emoji);
@@ -112,11 +116,21 @@ abstract class MessageFeedNotifier extends Notifier<MessageFeedState> {
     }
   }
 
-  Future<void> send(String content, {String? replyToId}) async {
+  Future<void> send(
+    String content, {
+    String? replyToId,
+    List<String>? attachments,
+  }) async {
     final trimmed = content.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty && (attachments == null || attachments.isEmpty)) {
+      return;
+    }
     final generation = _generation;
-    final message = await sendRequest(trimmed, replyToId: replyToId);
+    final message = await sendRequest(
+      trimmed,
+      replyToId: replyToId,
+      attachments: attachments,
+    );
     if (_isStale(generation)) return;
     state = state.copyWith(
       messages: normaliseOrder([...state.messages, message]),

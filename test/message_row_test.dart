@@ -10,6 +10,7 @@ Message buildMessage({
   String createdAt = '2026-01-01T00:00:00Z',
   bool isEdited = false,
   List<Reaction> reactions = const [],
+  List<Attachment> attachments = const [],
 }) {
   return Message(
     id: id,
@@ -25,7 +26,7 @@ Message buildMessage({
       status: UserStatus.online,
       createdAt: '2025-01-01T00:00:00Z',
     ),
-    attachments: const [],
+    attachments: attachments,
     linkPreviews: const [],
     createdAt: createdAt,
     updatedAt: createdAt,
@@ -142,5 +143,26 @@ void main() {
     await tester.tap(find.text('Reply'));
     await tester.pumpAndSettle();
     expect(replied, isTrue);
+  });
+
+  testWidgets('a file attachment shows its name and size', (tester) async {
+    await tester.pumpWidget(
+      host(
+        buildMessage(
+          attachments: const [
+            Attachment(
+              id: 'a1',
+              filename: 'notes.pdf',
+              contentType: 'application/pdf',
+              size: 2048,
+              url: 'https://cdn.example/notes.pdf',
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(find.text('notes.pdf'), findsOneWidget);
+    expect(find.text('2.0 KB'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
