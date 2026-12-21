@@ -28,12 +28,14 @@ class WebSocketClient {
   static const int _maxReconnectDelayMs = 30000;
   static const int _maxBackoffShift = 6;
   static const Duration _heartbeatInterval = Duration(seconds: 30);
+  static const Duration _heartbeatTimeout = Duration(seconds: 10);
 
   int _reconnectAttempts = 0;
   bool _isConnecting = false;
   bool _intentionalClose = false;
   bool _connected = false;
   Timer? _heartbeat;
+  Timer? _heartbeatAckTimeout;
   Timer? _reconnectTimer;
   final Set<String> _activeSubscriptions = {};
   final Map<String, int> _subRefCounts = {};
@@ -51,16 +53,21 @@ class WebSocketClient {
     _intentionalClose = false;
 
     final uri = Uri.parse(url);
-    _channel = WebSocketChannel.connect(uri, protocols: ['zentra', token]);
+    final channel = WebSocketChannel.connect(uri, protocols: ['zentra', token]);
+    _channel = channel;
 
-    _channel!.stream.listen(
+    channel.stream.listen(
       _onData,
-      onError: (_) => _scheduleReconnect(),
-      onDone: _onDone,
+      onError: (_) {
+        if (identical(_channel, channel)) _scheduleReconnect();
+      },
+      onDone: () => _onDone(channel),
       cancelOnError: false,
     );
 
-    _channel!.ready.then((_) {
+    channel.ready.then((_) {
+      // The socket may have been replaced or closed while connecting.
+      if (!identical(_channel, channel)) return;
       _isConnecting = false;
       _connected = true;
       _reconnectAttempts = 0;
@@ -73,6 +80,10 @@ class WebSocketClient {
         });
       }
     }).catchError((_) {
+      if (!identical(_channel, channel)) return;
+      // Drop the failed handle, or the reconnect below would bail out on it.
+      _channel = null;
+      _connected = false;
       _isConnecting = false;
       _scheduleReconnect();
     });
@@ -85,6 +96,10 @@ class WebSocketClient {
       if (trimmed.isEmpty) continue;
       try {
         final json = jsonDecode(trimmed) as Map<String, dynamic>;
+        if (json['type'] == 'HEARTBEAT_ACK') {
+          _clearHeartbeatAckTimeout();
+          continue;
+        }
         final event = WebSocketEvent.fromJson(json);
         if (event != null) {
           _eventController.add(event);
@@ -106,8 +121,11 @@ class WebSocketClient {
     }
   }
 
-  void _onDone() {
-    final channel = _channel;
+  void _onDone(WebSocketChannel channel) {
+    // A newer connection may already have replaced this one, for example
+    // after logout and login in quick succession. Its state must survive the
+    // old socket finishing its close.
+    if (!identical(_channel, channel)) return;
     _connected = false;
     _stopHeartbeat();
     // Clear the channel handle so a later connect() can open a fresh socket
@@ -115,21 +133,50 @@ class WebSocketClient {
     _channel = null;
     _isConnecting = false;
     _messageQueue.clear();
-    if (!_intentionalClose && channel?.closeCode != 1000) {
+    if (!_intentionalClose && channel.closeCode != 1000) {
       _scheduleReconnect();
     }
   }
 
   void _startHeartbeat() {
     _heartbeat?.cancel();
+    _clearHeartbeatAckTimeout();
     _heartbeat = Timer.periodic(_heartbeatInterval, (_) {
       send({'type': 'HEARTBEAT', 'data': {}});
+      _expectHeartbeatAck();
     });
+  }
+
+  /// A socket can look open while the network is gone, so a missing
+  /// HEARTBEAT_ACK is treated as a dead connection and reopened.
+  void _expectHeartbeatAck() {
+    _clearHeartbeatAckTimeout();
+    _heartbeatAckTimeout = Timer(_heartbeatTimeout, _handleHeartbeatTimeout);
+  }
+
+  void _clearHeartbeatAckTimeout() {
+    _heartbeatAckTimeout?.cancel();
+    _heartbeatAckTimeout = null;
+  }
+
+  void _handleHeartbeatTimeout() {
+    _heartbeatAckTimeout = null;
+    final channel = _channel;
+    if (channel == null) return;
+    debugPrint('WebSocketClient: heartbeat timed out, reconnecting');
+    _channel = null;
+    _connected = false;
+    _isConnecting = false;
+    _stopHeartbeat();
+    _messageQueue.clear();
+    channel.sink.close();
+    _scheduleReconnect();
   }
 
   void _stopHeartbeat() {
     _heartbeat?.cancel();
     _heartbeat = null;
+    _clearHeartbeatAckTimeout();
   }
 
   void _scheduleReconnect() {
