@@ -44,6 +44,9 @@ dependencies:
   # Real-time communication over the Zentra websocket gateway
   web_socket_channel: ^3.0.1
 
+  # Locates the on-device cache directory for downloaded images
+  path_provider: ^2.1.6
+
   # Persists auth tokens securely on device
   flutter_secure_storage: ^10.3.1
 

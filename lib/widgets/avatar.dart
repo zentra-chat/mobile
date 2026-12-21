@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/theme.dart';
+import '../data/images/disk_image.dart';
 
 /// Network image that falls back to [fallback] when the URL is missing, empty
 /// or fails to load, so a dead image URL never renders an error box.
@@ -22,8 +23,31 @@ class RemoteImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (url == null || url!.isEmpty) return fallback;
-    return Image.network(url!, fit: fit, errorBuilder: (_, _, _) => fallback);
+    final url = this.url;
+    if (url == null || url.isEmpty) return fallback;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Decode at the size actually on screen. Icons are often uploaded at
+        // several times their display size, and decoding those full frames is
+        // what makes a rail of them feel slow.
+        final width = _targetExtent(constraints.maxWidth, ratio);
+        final height = _targetExtent(constraints.maxHeight, ratio);
+        final image = DiskImage(url);
+        return Image(
+          image: width == null && height == null
+              ? image
+              : ResizeImage(image, width: width, height: height),
+          fit: fit,
+          errorBuilder: (_, _, _) => fallback,
+        );
+      },
+    );
+  }
+
+  int? _targetExtent(double extent, double ratio) {
+    if (!extent.isFinite || extent <= 0) return null;
+    return (extent * ratio).round();
   }
 }
 
