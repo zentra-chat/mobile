@@ -9,7 +9,7 @@ import 'api_provider.dart';
 import 'instance_provider.dart';
 import 'push_provider.dart';
 
-enum AuthStatus { unauthenticated, authenticating, authenticated }
+enum AuthStatus { restoring, unauthenticated, authenticating, authenticated }
 
 class AuthState {
   final AuthStatus status;
@@ -36,8 +36,10 @@ class AuthState {
 }
 
 class AuthNotifier extends Notifier<AuthState> {
+  // Starts restoring, since the app shows a splash until the persisted session
+  // has been read, and only then falls back to login or the main screen.
   @override
-  AuthState build() => const AuthState();
+  AuthState build() => const AuthState(status: AuthStatus.restoring);
 
   bool _refreshing = false;
 
@@ -51,25 +53,38 @@ class AuthNotifier extends Notifier<AuthState> {
   // startup. Seeds the default instance (from env) when storage is empty so
   // the app is usable on first launch.
   Future<void> init() async {
-    final storage = ref.read(instanceStorageProvider);
-    var instances = await storage.loadInstances();
-    if (instances.isEmpty) {
-      instances = [AppConfig.defaultInstance];
-      await storage.saveInstances(instances);
-    }
-    var activeId = await storage.loadActiveId();
-    if (activeId == null || !instances.any((instance) => instance.id == activeId)) {
-      activeId = instances.first.id;
-      await storage.saveActiveId(activeId);
-    }
-    // Bring the providers in sync so the UI reflects persisted state.
-    ref.read(instancesProvider.notifier).setAll(instances);
-    ref.read(activeInstanceIdProvider.notifier).set(activeId);
+    try {
+      final storage = ref.read(instanceStorageProvider);
+      var instances = await storage.loadInstances();
+      if (instances.isEmpty) {
+        instances = [AppConfig.defaultInstance];
+        await storage.saveInstances(instances);
+      }
+      var activeId = await storage.loadActiveId();
+      if (activeId == null ||
+          !instances.any((instance) => instance.id == activeId)) {
+        activeId = instances.first.id;
+        await storage.saveActiveId(activeId);
+      }
+      // Bring the providers in sync so the UI reflects persisted state.
+      ref.read(instancesProvider.notifier).setAll(instances);
+      ref.read(activeInstanceIdProvider.notifier).set(activeId);
 
-    final session = await _storage.loadSession(activeId);
-    if (session == null) return;
-    state = state.copyWith(status: AuthStatus.authenticated, session: session);
-    _ws.connect();
+      final session = await _storage.loadSession(activeId);
+      if (session == null) {
+        state = const AuthState();
+        return;
+      }
+      state = state.copyWith(
+        status: AuthStatus.authenticated,
+        session: session,
+      );
+      _ws.connect();
+    } catch (e) {
+      // A failed restore must not leave the app stuck on the splash.
+      debugPrint('Failed to restore the session: $e');
+      state = const AuthState();
+    }
   }
 
   Future<void> login(String login, String password) async {

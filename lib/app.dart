@@ -125,13 +125,35 @@ class _AppState extends ConsumerState<App> {
 
   @override
   Widget build(BuildContext context) {
-    final isAuthed =
-        ref.watch(authProvider).status == AuthStatus.authenticated;
+    final status = ref.watch(authProvider).status;
     return MaterialApp(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: zentraTheme,
-      home: isAuthed ? const MainScreen() : const LoginScreen(),
+      home: switch (status) {
+        AuthStatus.restoring => const _BootScreen(),
+        AuthStatus.authenticated => const MainScreen(),
+        _ => const LoginScreen(),
+      },
+    );
+  }
+}
+
+/// Shown until the persisted session is restored, so the login screen does not
+/// flash for signed-in users while storage is read.
+class _BootScreen extends StatelessWidget {
+  const _BootScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: SizedBox(
+          height: 20,
+          width: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
     );
   }
 }
